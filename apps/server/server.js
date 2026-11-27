@@ -140,6 +140,7 @@ app.delete('/api/admin/lobbies/:code', (req, res) => {
     
     // Clean up chess engine
     chessEngines.delete(code);
+    clearDeathTimer(code);
     
     console.log(`Admin terminated lobby ${code}`);
     
@@ -170,6 +171,56 @@ const lobbyService = new LobbyService();
 const gameTimers = new Map(); // code -> { startTime, elapsed, paused }
 const chatRooms = new Map();  // code -> messages[]
 const chessEngines = new Map(); // code -> ChessEngine instance
+const deathTimerTimeouts = new Map(); // code -> timeout that ends the game when a death timer runs out
+
+// Send each player in the game the board from their own perspective
+function broadcastGameState(code, lobby, chessEngine) {
+  const gameRoom = io.sockets.adapter.rooms.get(`game:${code}`);
+  for (const socketId of gameRoom ?? []) {
+    const playerSocket = io.sockets.sockets.get(socketId);
+    const playerOrientation = getPlayerOrientation(lobby, lobby.players.get(socketId));
+    playerSocket?.emit(GAME_EVENTS.GAME_STATE, chessEngine.getGameStateForPlayer(playerOrientation));
+  }
+}
+
+function scheduleDeathTimer(code) {
+  clearDeathTimer(code);
+  const deadline = chessEngines.get(code)?.deathTimer.nextDeadline();
+  if (deadline == null) return;
+  const delay = Math.max(0, deadline - Date.now());
+  deathTimerTimeouts.set(code, setTimeout(() => endGameOnDeathTimer(code), delay));
+}
+
+function clearDeathTimer(code) {
+  clearTimeout(deathTimerTimeouts.get(code));
+  deathTimerTimeouts.delete(code);
+}
+
+function endGameOnDeathTimer(code) {
+  deathTimerTimeouts.delete(code);
+  const lobby = lobbyService.getLobby(code);
+  const chessEngine = chessEngines.get(code);
+  if (!lobby || !chessEngine || lobby.phase === 'ended') return;
+
+  const status = chessEngine.getGameStatus();
+  if (!status.gameOver) return scheduleDeathTimer(code);
+
+  console.log(`Game ${code} ended - death timer ran out for team ${status.loser}`);
+  chessEngine.setGameState('ended');
+  broadcastGameState(code, lobby, chessEngine);
+  finalizeGameAndCleanup({ code, lobby, status });
+}
+
+function setDeathTimerPaused(code, paused) {
+  const lobby = lobbyService.getLobby(code);
+  const chessEngine = chessEngines.get(code);
+  if (!lobby || !chessEngine) return;
+
+  if (paused) chessEngine.deathTimer.pause();
+  else chessEngine.deathTimer.resume();
+  scheduleDeathTimer(code);
+  broadcastGameState(code, lobby, chessEngine);
+}
 
 // Function to broadcast online count to all clients
 function broadcastOnlineCount() {
@@ -225,6 +276,7 @@ function finalizeGameAndCleanup({ code, lobby, status }) {
 
     // Clear chess engine resources
     chessEngines.delete(code);
+    clearDeathTimer(code);
 
     // Clear stored orientations for this game
     playerOrientations.delete(code);
@@ -642,7 +694,9 @@ io.on('connection', (socket) => {
         gameTimers.set(code, timer);
       }
 
-      io.to(`game:${code}`).emit(GAME_EVENTS.PAUSED, { 
+      setDeathTimerPaused(code, true);
+
+      io.to(`game:${code}`).emit(GAME_EVENTS.PAUSED, {
         code, 
         pausedBy: playerName || 'Unknown Player' 
       });
@@ -670,7 +724,9 @@ io.on('connection', (socket) => {
         gameTimers.set(code, timer);
       }
 
-      io.to(`game:${code}`).emit(GAME_EVENTS.RESUMED, { 
+      setDeathTimerPaused(code, false);
+
+      io.to(`game:${code}`).emit(GAME_EVENTS.RESUMED, {
         code, 
         resumedBy: playerName || 'Unknown Player' 
       });
@@ -798,22 +854,8 @@ io.on('connection', (socket) => {
         return;
       }
 
-      // Send game state to all players in the game room
-      const gameRoom = io.sockets.adapter.rooms.get(`game:${code}`);
-      if (gameRoom) {
-        for (const socketId of gameRoom) {
-          const playerSocket = io.sockets.sockets.get(socketId);
-          if (playerSocket) {
-            // Get player's orientation from lobby
-            const player = lobby.players.get(socketId);
-            const playerOrientation = getPlayerOrientation(lobby, player);
-            
-            // Send game state for this specific player's perspective
-            const gameState = chessEngine.getGameStateForPlayer(playerOrientation);
-            playerSocket.emit(GAME_EVENTS.GAME_STATE, gameState);
-          }
-        }
-      }
+      broadcastGameState(code, lobby, chessEngine);
+      scheduleDeathTimer(code);
 
       // Handle game status events
       if (result.gameStatus) {
@@ -939,22 +981,8 @@ io.on('connection', (socket) => {
         return;
       }
 
-      // Send game state to all players in the game room
-      const gameRoom = io.sockets.adapter.rooms.get(`game:${code}`);
-      if (gameRoom) {
-        for (const socketId of gameRoom) {
-          const playerSocket = io.sockets.sockets.get(socketId);
-          if (playerSocket) {
-            // Get player's orientation from lobby
-            const player = lobby.players.get(socketId);
-            const playerOrientation = getPlayerOrientation(lobby, player);
-            
-            // Send game state for this specific player's perspective
-            const gameState = chessEngine.getGameStateForPlayer(playerOrientation);
-            playerSocket.emit(GAME_EVENTS.GAME_STATE, gameState);
-          }
-        }
-      }
+      broadcastGameState(code, lobby, chessEngine);
+      scheduleDeathTimer(code);
 
       // Handle game status events (same as regular move)
       if (result.gameStatus) {

@@ -3,6 +3,8 @@
  * Simplified chess engine for 3/4 player games without board rotation
  */
 
+import { DeathTimer, deathTimerLoss, teamsUnderFire } from './death-timer.js'
+
 export const Orientation = {
   TOP: 0,
   RIGHT: 1,
@@ -34,6 +36,7 @@ export class KISSEngine {
                                                 : [Orientation.TOP, Orientation.RIGHT, Orientation.BOTTOM, Orientation.LEFT]
     this.gameState = 'active' // active, paused, ended
     this.moveHistory = []
+    this.deathTimer = new DeathTimer()
     
     // Initialize the board
     this.initializeBoard()
@@ -324,6 +327,10 @@ export class KISSEngine {
   }
 
   makeMove(fromSquare, toSquare, playerOrientation, promotionPiece = null) {
+    if (this.deathTimer.expiredTeam() !== null) {
+      return { success: false, error: 'Death timer expired' }
+    }
+
     
     const validation = this.isValidMove(fromSquare, toSquare, playerOrientation)
     
@@ -389,6 +396,7 @@ export class KISSEngine {
     }
 
     this.moveHistory.push(move)
+    this.deathTimer.update(teamsUnderFire(this))
 
     // Get updated game status after the move
     const gameStatus = this.getGameStatus()
@@ -551,7 +559,7 @@ export class KISSEngine {
     return attackers
   }
 
-  isInCheck(team, treatCooldownAsActive = false) {
+  isInCheck(team) {
     const king = this.findKing(team)
     if (!king) {
       return { 
@@ -571,10 +579,8 @@ export class KISSEngine {
     const activeAttackers = allAttackers.filter(attacker => !attacker.isOnCooldown)
     const cooldownAttackers = allAttackers.filter(attacker => attacker.isOnCooldown)
     
-    // Determine if in check based on treatCooldownAsActive flag
-    const inCheck = treatCooldownAsActive
-      ? allAttackers.length > 0
-      : activeAttackers.length > 0
+    // Any attacker counts, even one on cooldown: a king may never stand under fire
+    const inCheck = allAttackers.length > 0
     
     return {
       inCheck,
@@ -582,7 +588,7 @@ export class KISSEngine {
       cooldownAttackers: cooldownAttackers,
       kingSquare: king.square,
       // Legacy compatibility
-      attackingPiece: activeAttackers.length > 0 ? activeAttackers[0].piece : null
+      attackingPiece: allAttackers.length > 0 ? allAttackers[0].piece : null
     }
   }
 
@@ -593,7 +599,7 @@ export class KISSEngine {
     return activeTeams.filter(t => t !== team)
   }
 
-  wouldLeaveKingInCheck(fromSquare, toSquare, team, countCooldown = false) {
+  wouldLeaveKingInCheck(fromSquare, toSquare, team) {
     // Make a temporary move to test
     const piece = this.getPieceAt(fromSquare)
     const capturedPiece = this.getPieceAt(toSquare)
@@ -609,7 +615,7 @@ export class KISSEngine {
     }
     
     // Check if king would be in check after this move
-    const checkResult = this.isInCheck(team, countCooldown)
+    const checkResult = this.isInCheck(team)
     
     // Restore the board state
     piece.square = originalSquare
@@ -620,12 +626,12 @@ export class KISSEngine {
     return checkResult.inCheck
   }
 
-  getLegalMovesForPiece(piece, { countCooldown = false } = {}) {
+  getLegalMovesForPiece(piece) {
     const possibleMoves = this.getValidMovesForPiece(piece)
     const legalMoves = []
     
     for (const move of possibleMoves) {
-      if (!this.wouldLeaveKingInCheck(piece.square, move, piece.team, countCooldown)) {
+      if (!this.wouldLeaveKingInCheck(piece.square, move, piece.team)) {
         legalMoves.push(move)
       }
     }
@@ -634,7 +640,7 @@ export class KISSEngine {
   }
 
   isInCheckmate(team) {
-    const checkResult = this.isInCheck(team, true)
+    const checkResult = this.isInCheck(team)
     
     // Must be threatened by someone (active or cooldown)
     const allAttackers = [...checkResult.activeAttackers, ...checkResult.cooldownAttackers]
@@ -649,7 +655,7 @@ export class KISSEngine {
     )
     
     for (const piece of teamPieces) {
-      if (this.getLegalMovesForPiece(piece, { countCooldown: true }).length > 0) {
+      if (this.getLegalMovesForPiece(piece).length > 0) {
         return { 
           inCheckmate: false,
           reason: 'has_legal_moves',
@@ -764,6 +770,11 @@ export class KISSEngine {
       }
       return status
     }
+
+    const deathTimerLoser = this.deathTimer.expiredTeam()
+    if (deathTimerLoser !== null) {
+      return deathTimerLoss(status, deathTimerLoser, this.teamsWithKings())
+    }
     
     // Check each team's status
     for (const team of this.activePlayers) {
@@ -790,6 +801,10 @@ export class KISSEngine {
     }
     
     return status
+  }
+
+  teamsWithKings() {
+    return this.activePlayers.filter(team => this.findKing(team))
   }
 
   getMaterialCount() {
@@ -840,7 +855,8 @@ export class KISSEngine {
       gameState: this.gameState,
       moveHistory: this.moveHistory,
       boardSize: this.boardSize,
-      status: gameStatus
+      status: gameStatus,
+      deathTimer: this.deathTimer.snapshot()
     }
   }
 

@@ -3,6 +3,8 @@
  * Handles game state, move validation, and move mirroring for multiplayer chess
  */
 
+import { DeathTimer, deathTimerLoss, teamsUnderFire } from './death-timer.js'
+
 export const Orientation = {
   TOP: 0,
   RIGHT: 1,
@@ -31,6 +33,7 @@ export class ChessEngine {
     this.currentPlayer = Orientation.BOTTOM // Start with bottom player
     this.gameState = 'active' // active, paused, ended
     this.moveHistory = []
+    this.deathTimer = new DeathTimer()
     
     // Initialize the board
     this.initializeBoard()
@@ -292,6 +295,10 @@ export class ChessEngine {
 
   // Execute a move
   makeMove(fromSquare, toSquare, playerOrientation, promotionPiece = null) {
+    if (this.deathTimer.expiredTeam() !== null) {
+      return { success: false, error: 'Death timer expired' }
+    }
+
     console.log('=== CHESS ENGINE MOVE DEBUG ===');
     console.log('Move:', { fromSquare, toSquare, playerOrientation });
     
@@ -365,6 +372,7 @@ export class ChessEngine {
     }
 
     this.moveHistory.push(move)
+    this.deathTimer.update(teamsUnderFire(this))
 
     // Get updated game status after the move
     const gameStatus = this.getGameStatus()
@@ -507,7 +515,7 @@ export class ChessEngine {
   // Removed: isSquareUnderAttack - use getAttackersOfSquare instead
 
   // Check if a team's king is in check
-  isInCheck(team, treatCooldownAsActive = false) {
+  isInCheck(team) {
     const king = this.findKing(team)
     if (!king) {
       return { 
@@ -527,10 +535,8 @@ export class ChessEngine {
     const activeAttackers = allAttackers.filter(attacker => !attacker.isOnCooldown)
     const cooldownAttackers = allAttackers.filter(attacker => attacker.isOnCooldown)
     
-    // Determine if in check based on treatCooldownAsActive flag
-    const inCheck = treatCooldownAsActive
-      ? allAttackers.length > 0
-      : activeAttackers.length > 0
+    // Any attacker counts, even one on cooldown: a king may never stand under fire
+    const inCheck = allAttackers.length > 0
     
     return {
       inCheck,
@@ -538,7 +544,7 @@ export class ChessEngine {
       cooldownAttackers: cooldownAttackers,
       kingSquare: king.square,
       // Legacy compatibility
-      attackingPiece: activeAttackers.length > 0 ? activeAttackers[0].piece : null
+      attackingPiece: allAttackers.length > 0 ? allAttackers[0].piece : null
     }
   }
 
@@ -551,7 +557,7 @@ export class ChessEngine {
   }
 
   // Check if a move would leave the king in check (invalid move)
-  wouldLeaveKingInCheck(fromSquare, toSquare, team, countCooldown = false) {
+  wouldLeaveKingInCheck(fromSquare, toSquare, team) {
     // Make a temporary move to test
     const piece = this.getPieceAt(fromSquare)
     const capturedPiece = this.getPieceAt(toSquare)
@@ -567,8 +573,7 @@ export class ChessEngine {
     }
     
     // Check if king would be in check after this move
-    // Pass the countCooldown flag to treat cooldown attackers as active threats
-    const checkResult = this.isInCheck(team, countCooldown)
+    const checkResult = this.isInCheck(team)
     
     // Restore the board state
     piece.square = originalSquare
@@ -580,12 +585,12 @@ export class ChessEngine {
   }
 
   // Get all legal moves for a piece (excluding moves that leave king in check)
-  getLegalMovesForPiece(piece, { countCooldown = false } = {}) {
+  getLegalMovesForPiece(piece) {
     const possibleMoves = this.getValidMovesForPiece(piece)
     const legalMoves = []
     
     for (const move of possibleMoves) {
-      if (!this.wouldLeaveKingInCheck(piece.square, move, piece.team, countCooldown)) {
+      if (!this.wouldLeaveKingInCheck(piece.square, move, piece.team)) {
         legalMoves.push(move)
       }
     }
@@ -596,7 +601,7 @@ export class ChessEngine {
   // Check if a team is in checkmate
   isInCheckmate(team) {
     // Check with cooldown attackers treated as active threats
-    const checkResult = this.isInCheck(team, true)
+    const checkResult = this.isInCheck(team)
     
     // Must be threatened by someone (active or cooldown)
     const allAttackers = [...checkResult.activeAttackers, ...checkResult.cooldownAttackers]
@@ -612,7 +617,7 @@ export class ChessEngine {
     
     for (const piece of teamPieces) {
       // Use cooldown-aware legality checking for mate search
-      if (this.getLegalMovesForPiece(piece, { countCooldown: true }).length > 0) {
+      if (this.getLegalMovesForPiece(piece).length > 0) {
         return { 
           inCheckmate: false,
           reason: 'has_legal_moves',
@@ -729,6 +734,11 @@ export class ChessEngine {
       }
       return status
     }
+
+    const deathTimerLoser = this.deathTimer.expiredTeam()
+    if (deathTimerLoser !== null) {
+      return deathTimerLoss(status, deathTimerLoser, this.teamsWithKings())
+    }
     
     // Check each team's status
     const teams = this.getEnemyTeams(-1) // Get all teams with kings
@@ -761,6 +771,10 @@ export class ChessEngine {
     }
     
     return status
+  }
+
+  teamsWithKings() {
+    return [Orientation.TOP, Orientation.BOTTOM].filter(team => this.findKing(team))
   }
 
   getMaterialCount() {
@@ -813,7 +827,8 @@ export class ChessEngine {
       gameState: this.gameState,
       moveHistory: this.moveHistory,
       boardSize: this.boardSize,
-      status: gameStatus
+      status: gameStatus,
+      deathTimer: this.deathTimer.snapshot()
     }
   }
 

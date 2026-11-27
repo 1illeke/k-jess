@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useLocation, useParams, useNavigate } from 'react-router-dom'
-import { Button, FeedbackModal, TwoPlayerBoard, ThreePlayerBoard, FourPlayerBoard } from './ui'
+import { Button, FeedbackModal, TwoPlayerBoard, ThreePlayerBoard, FourPlayerBoard, DeathTimerBanner } from './ui'
 import './GamePage.css'
 import { gameSocket, chatSocket, timerSocket } from '../sockets'
 import socket from '../sockets/socket.js'
@@ -31,6 +31,7 @@ function GamePage() {
   const [chatMessages, setChatMessages] = useState(() => [])
   const [newMessage, setNewMessage] = useState('')
   const [materialCount, setMaterialCount] = useState({})
+  const [deathTimer, setDeathTimer] = useState(null)
   const [gamePlayers, setGamePlayers] = useState(() => {
     return lobbyPublic.map(player => ({
       id: player.id || player.playerId,
@@ -176,6 +177,7 @@ function GamePage() {
         if (gameState && gameState.status && gameState.status.materialCount) {
           setMaterialCount(gameState.status.materialCount)
         }
+        if (gameState?.deathTimer) setDeathTimer(gameState.deathTimer)
         // Store server-provided player orientation
         if (gameState && gameState.playerOrientation !== undefined) {
           setPlayerOrientation(gameState.playerOrientation)
@@ -562,6 +564,7 @@ function GamePage() {
         </aside>
         {/* Center Column - Game Board */}
         <main className="chess-section">
+          <DeathTimerBanner deathTimer={deathTimer} playerOrientation={getPlayerOrientation()} />
           {renderBoard()}
         </main>
         {/* Right Column - Timer and Controls */}
@@ -667,6 +670,7 @@ function GamePage() {
                 <p>
                   {gameOverData?.reason === 'checkmate' && 'by Checkmate'}
                   {gameOverData?.reason === 'stalemate' && 'by Stalemate'}
+                  {gameOverData?.reason === 'death_timer' && 'by Death Timer'}
                   {gameOverData?.reason === 'insufficient_material' && 'by Insufficient Material'}
                   {gameOverData?.reason === 'only_one_team_remaining' && 'Last Player Standing'}
                   {gameOverData?.reason === 'ended' && 'This game has ended'}
