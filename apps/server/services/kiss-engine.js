@@ -361,12 +361,12 @@ export class KISSEngine {
 
     // Set cooldown based on piece type (in milliseconds)
     const cooldownTimes = {
-      [Piece.PAWN]: 1000,      // 1 second
-      [Piece.KNIGHT]: 2000,    // 2 seconds
-      [Piece.BISHOP]: 2000,    // 2 seconds
-      [Piece.ROOK]: 3000,      // 3 seconds
-      [Piece.QUEEN]: 4000,     // 4 seconds
-      [Piece.KING]: 5000       // 5 seconds
+      [Piece.PAWN]: 3000,      // 3 seconds
+      [Piece.KNIGHT]: 6000,    // 6 seconds
+      [Piece.BISHOP]: 6000,    // 6 seconds
+      [Piece.ROOK]: 9000,      // 9 seconds
+      [Piece.QUEEN]: 12000,     // 12 seconds
+      [Piece.KING]: 15000       // 15 seconds
     }
     
     piece.cooldown = Date.now() + cooldownTimes[piece.type]

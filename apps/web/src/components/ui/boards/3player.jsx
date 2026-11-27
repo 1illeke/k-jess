@@ -318,14 +318,14 @@ export default function ThreePlayerBoard({
       let cooldownPercent = 0
       if (isOnCooldown) {
         const cooldownTimes = {
-          [chess.Piece.PAWN]: 1000,
-          [chess.Piece.KNIGHT]: 2000,
-          [chess.Piece.BISHOP]: 2000,
-          [chess.Piece.ROOK]: 3000,
-          [chess.Piece.QUEEN]: 4000,
-          [chess.Piece.KING]: 5000
+          [chess.Piece.PAWN]: 3000,
+          [chess.Piece.KNIGHT]: 6000,
+          [chess.Piece.BISHOP]: 6000,
+          [chess.Piece.ROOK]: 9000,
+          [chess.Piece.QUEEN]: 12000,
+          [chess.Piece.KING]: 15000
         }
-        const totalCooldown = cooldownTimes[piece.type] || 1000
+        const totalCooldown = cooldownTimes[piece.type] || 3000
         const remaining = piece.cooldown - Date.now()
         cooldownPercent = Math.max(0, (remaining / totalCooldown) * 100)
       }
