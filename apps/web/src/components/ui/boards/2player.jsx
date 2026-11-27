@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import './2player.css'
 import * as chess from '../../../chess.js'
+import { teamsUnderFire, KingUnderFireMarker } from './KingUnderFire.jsx'
 import { makeMove, makePromotionMove, listenGame } from '../../../sockets/game.js'
 import { useSound } from '../../../contexts/SoundContext'
 import PromotionModal from '../PromotionModal.jsx'
@@ -44,6 +45,7 @@ export default function TwoPlayerBoard({
 	}
 
 	const [pieces, setPieces] = useState([])
+	const [kingsUnderFire, setKingsUnderFire] = useState([])
 	const [promotionData, setPromotionData] = useState(null) // { from, to, playerTeam }
 
 	const piece_lookup = {}
@@ -214,6 +216,7 @@ export default function TwoPlayerBoard({
 		const cleanup = listenGame({
 			onGameState: (state) => {
 				setPieces(state.pieces || [])
+				setKingsUnderFire(teamsUnderFire(state))
 			},
 			onMoveMade: (data) => {
 				// Handle move animation or updates
@@ -359,6 +362,7 @@ export default function TwoPlayerBoard({
 							height: '100%',
 						}}
 					/>
+					{piece.type === chess.Piece.KING && kingsUnderFire.includes(piece.team) && <KingUnderFireMarker mine={myPiece} />}
 					{isOnCooldown && (
 						<div
 							className="cooldown-overlay"

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import './3player.css'
 import * as chess from '../../../chess.js'
+import { teamsUnderFire, KingUnderFireMarker } from './KingUnderFire.jsx'
 import { makeMove, makePromotionMove, listenGame } from '../../../sockets/game.js'
 import { useSound } from '../../../contexts/SoundContext'
 import PromotionModal from '../PromotionModal.jsx'
@@ -22,6 +23,7 @@ export default function ThreePlayerBoard({
 
   const [selected, setSelected] = useState(null)
   const [pieces, setPieces] = useState([])
+  const [kingsUnderFire, setKingsUnderFire] = useState([])
   const [promotionData, setPromotionData] = useState(null) // { from, to, playerTeam }
 
   // Create square lookup and grid - 3 player is 4 player minus the left side
@@ -208,6 +210,7 @@ export default function ThreePlayerBoard({
     const cleanup = listenGame({
       onGameState: (state) => {
         setPieces(state.pieces || [])
+        setKingsUnderFire(teamsUnderFire(state))
       },
       onMoveMade: (data) => {
         console.log('Move made:', data)
@@ -348,6 +351,7 @@ export default function ThreePlayerBoard({
               height: '100%',
             }}
           />
+          {piece.type === chess.Piece.KING && kingsUnderFire.includes(piece.team) && <KingUnderFireMarker mine={myPiece} />}
           {isOnCooldown && (
             <div
               className="cooldown-overlay"

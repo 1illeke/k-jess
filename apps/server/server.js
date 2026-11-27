@@ -173,14 +173,40 @@ const chatRooms = new Map();  // code -> messages[]
 const chessEngines = new Map(); // code -> ChessEngine instance
 const deathTimerTimeouts = new Map(); // code -> timeout that ends the game when a death timer runs out
 
-// Send each player in the game the board from their own perspective
-function broadcastGameState(code, lobby, chessEngine) {
+// Send each player in the game an event built for their own orientation
+function emitToEachPlayer(code, lobby, event, buildPayload) {
   const gameRoom = io.sockets.adapter.rooms.get(`game:${code}`);
   for (const socketId of gameRoom ?? []) {
-    const playerSocket = io.sockets.sockets.get(socketId);
     const playerOrientation = getPlayerOrientation(lobby, lobby.players.get(socketId));
-    playerSocket?.emit(GAME_EVENTS.GAME_STATE, chessEngine.getGameStateForPlayer(playerOrientation));
+    io.sockets.sockets.get(socketId)?.emit(event, buildPayload(playerOrientation));
   }
+}
+
+function broadcastGameState(code, lobby, chessEngine) {
+  emitToEachPlayer(code, lobby, GAME_EVENTS.GAME_STATE,
+    (playerOrientation) => chessEngine.getGameStateForPlayer(playerOrientation));
+}
+
+function broadcastElimination(code, lobby, team) {
+  console.log(`Game ${code} - team ${team} eliminated by death timer`);
+  emitToEachPlayer(code, lobby, GAME_EVENTS.PLAYER_ELIMINATED,
+    (playerOrientation) => ({ team, reason: 'death_timer', you: playerOrientation === team }));
+}
+
+// Knock out players whose death timer ran out. Returns true if that ended the game.
+function eliminateExpiredPlayers(code, lobby, chessEngine) {
+  const eliminated = chessEngine.eliminateExpiredTeams();
+  const status = chessEngine.getGameStatus();
+  if (eliminated.length === 0 && !status.gameOver) return false;
+
+  broadcastGameState(code, lobby, chessEngine);
+  eliminated.forEach((team) => broadcastElimination(code, lobby, team));
+  if (!status.gameOver) return false;
+
+  console.log(`Game ${code} ended - reason: ${status.gameOverReason}`);
+  chessEngine.setGameState('ended');
+  finalizeGameAndCleanup({ code, lobby, status });
+  return true;
 }
 
 function scheduleDeathTimer(code) {
@@ -188,7 +214,7 @@ function scheduleDeathTimer(code) {
   const deadline = chessEngines.get(code)?.deathTimer.nextDeadline();
   if (deadline == null) return;
   const delay = Math.max(0, deadline - Date.now());
-  deathTimerTimeouts.set(code, setTimeout(() => endGameOnDeathTimer(code), delay));
+  deathTimerTimeouts.set(code, setTimeout(() => handleDeathTimerExpiry(code), delay));
 }
 
 function clearDeathTimer(code) {
@@ -196,19 +222,13 @@ function clearDeathTimer(code) {
   deathTimerTimeouts.delete(code);
 }
 
-function endGameOnDeathTimer(code) {
+function handleDeathTimerExpiry(code) {
   deathTimerTimeouts.delete(code);
   const lobby = lobbyService.getLobby(code);
   const chessEngine = chessEngines.get(code);
   if (!lobby || !chessEngine || lobby.phase === 'ended') return;
 
-  const status = chessEngine.getGameStatus();
-  if (!status.gameOver) return scheduleDeathTimer(code);
-
-  console.log(`Game ${code} ended - death timer ran out for team ${status.loser}`);
-  chessEngine.setGameState('ended');
-  broadcastGameState(code, lobby, chessEngine);
-  finalizeGameAndCleanup({ code, lobby, status });
+  if (!eliminateExpiredPlayers(code, lobby, chessEngine)) scheduleDeathTimer(code);
 }
 
 function setDeathTimerPaused(code, paused) {
@@ -831,6 +851,11 @@ io.on('connection', (socket) => {
       console.log('Derived player orientation:', serverOrientation);
       console.log('Engine type:', chessEngine.constructor.name);
 
+      if (eliminateExpiredPlayers(code, lobby, chessEngine)) {
+        if (ack) ack({ success: false, error: 'Game has ended' });
+        return;
+      }
+
       // Check if move requires promotion
       if (chessEngine.requiresPromotion(from, to, serverOrientation)) {
         console.log('Move requires promotion');
@@ -970,6 +995,11 @@ io.on('connection', (socket) => {
         return;
       }
       const serverOrientation = getPlayerOrientation(lobby, player);
+
+      if (eliminateExpiredPlayers(code, lobby, chessEngine)) {
+        if (ack) ack({ success: false, error: 'Game has ended' });
+        return;
+      }
 
       // Make the move with promotion using server-derived orientation
       const result = chessEngine.makeMove(from, to, serverOrientation, promotionPiece);

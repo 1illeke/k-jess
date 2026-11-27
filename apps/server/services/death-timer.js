@@ -43,10 +43,15 @@ export class DeathTimer {
     return this.pausedAt !== null
   }
 
+  expiredTeams(now = Date.now()) {
+    if (this.isPaused()) return []
+    return [...this.deadlines]
+      .filter(([, deadline]) => deadline <= now)
+      .map(([team]) => team)
+  }
+
   expiredTeam(now = Date.now()) {
-    if (this.isPaused()) return null
-    const expired = [...this.deadlines].find(([, deadline]) => deadline <= now)
-    return expired ? expired[0] : null
+    return this.expiredTeams(now)[0] ?? null
   }
 
   nextDeadline() {

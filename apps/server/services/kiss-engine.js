@@ -3,7 +3,7 @@
  * Simplified chess engine for 3/4 player games without board rotation
  */
 
-import { DeathTimer, deathTimerLoss, teamsUnderFire } from './death-timer.js'
+import { DeathTimer, teamsUnderFire } from './death-timer.js'
 
 export const Orientation = {
   TOP: 0,
@@ -771,13 +771,8 @@ export class KISSEngine {
       return status
     }
 
-    const deathTimerLoser = this.deathTimer.expiredTeam()
-    if (deathTimerLoser !== null) {
-      return deathTimerLoss(status, deathTimerLoser, this.teamsWithKings())
-    }
-    
-    // Check each team's status
-    for (const team of this.activePlayers) {
+    // Check each team still in the game (eliminated teams have no king)
+    for (const team of this.teamsWithKings()) {
       status.inCheck[team] = this.isInCheck(team)
       status.inCheckmate[team] = this.isInCheckmate(team)
       status.inStalemate[team] = this.isInStalemate(team)
@@ -787,7 +782,7 @@ export class KISSEngine {
         status.gameOver = true
         status.gameOverReason = 'checkmate'
         // Winner is the remaining team(s)
-        status.winner = this.activePlayers.filter(t => t !== team)
+        status.winner = this.teamsWithKings().filter(t => t !== team)
         status.loser = team
         break
       }
@@ -805,6 +800,22 @@ export class KISSEngine {
 
   teamsWithKings() {
     return this.activePlayers.filter(team => this.findKing(team))
+  }
+
+  // In 3/4 player games an expired death timer knocks out only that player:
+  // their pieces leave the board and everyone else plays on
+  eliminateExpiredTeams() {
+    const eliminated = this.deathTimer.expiredTeams()
+    for (const team of eliminated) this.removeTeamPieces(team)
+    if (eliminated.length > 0) this.deathTimer.update(teamsUnderFire(this))
+    return eliminated
+  }
+
+  removeTeamPieces(team) {
+    for (const piece of this.pieces.filter(p => p.team === team && !p.dead)) {
+      piece.dead = true
+      piece.square = null
+    }
   }
 
   getMaterialCount() {

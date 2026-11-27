@@ -777,6 +777,11 @@ export class ChessEngine {
     return [Orientation.TOP, Orientation.BOTTOM].filter(team => this.findKing(team))
   }
 
+  // In 1v1 nobody is knocked out: an expired death timer ends the whole game (see getGameStatus)
+  eliminateExpiredTeams() {
+    return []
+  }
+
   getMaterialCount() {
     const materialCount = {}
     

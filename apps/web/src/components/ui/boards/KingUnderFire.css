@@ -1,0 +1,24 @@
+.king-under-fire {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: 50%;
+  border: 2px solid #ffa500;
+  background: radial-gradient(circle, rgba(255, 165, 0, 0.25) 0%, transparent 70%);
+}
+
+.king-under-fire--mine {
+  border: 3px solid #ff3b3b;
+  background: radial-gradient(circle, rgba(255, 59, 59, 0.45) 0%, transparent 70%);
+  animation: king-under-fire-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes king-under-fire-pulse {
+  from { box-shadow: 0 0 2px rgba(255, 59, 59, 0.4); transform: scale(0.92); }
+  to { box-shadow: 0 0 16px rgba(255, 59, 59, 0.9); transform: scale(1.04); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .king-under-fire--mine { animation: none; }
+}

@@ -172,6 +172,9 @@ function GamePage() {
           reason: gameOverData.reason
         });
       },
+      onPlayerEliminated: ({ you }) => {
+        if (you) handleGameOver({ type: 'game_over', winner: false, reason: 'death_timer' })
+      },
       onGameState: (gameState) => {
         const currentCode = gameId ? gameId : 'default'
         if (gameState && gameState.status && gameState.status.materialCount) {

@@ -106,7 +106,8 @@ export function listenGame({
   onCheck,
   onCheckmate,
   onStalemate,
-  onGameOver
+  onGameOver,
+  onPlayerEliminated
 } = {}) {
   if (onStarted) socket.on(GAME_EVENTS.STARTED, onStarted)
   if (onPaused) socket.on(GAME_EVENTS.PAUSED, onPaused)
@@ -118,6 +119,7 @@ export function listenGame({
   if (onCheckmate) socket.on(GAME_EVENTS.CHECKMATE, onCheckmate)
   if (onStalemate) socket.on(GAME_EVENTS.STALEMATE, onStalemate)
   if (onGameOver) socket.on(GAME_EVENTS.GAME_OVER, onGameOver)
+  if (onPlayerEliminated) socket.on(GAME_EVENTS.PLAYER_ELIMINATED, onPlayerEliminated)
   
   return () => {
     if (onStarted) socket.off(GAME_EVENTS.STARTED, onStarted)
@@ -130,6 +132,7 @@ export function listenGame({
     if (onCheckmate) socket.off(GAME_EVENTS.CHECKMATE, onCheckmate)
     if (onStalemate) socket.off(GAME_EVENTS.STALEMATE, onStalemate)
     if (onGameOver) socket.off(GAME_EVENTS.GAME_OVER, onGameOver)
+    if (onPlayerEliminated) socket.off(GAME_EVENTS.PLAYER_ELIMINATED, onPlayerEliminated)
   }
 }
 

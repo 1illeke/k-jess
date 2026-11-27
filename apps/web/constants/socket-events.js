@@ -51,6 +51,7 @@ export const GAME_EVENTS = {
   CHECKMATE: 'game:checkmate',
   STALEMATE: 'game:stalemate',
   GAME_OVER: 'game:gameOver',
+  PLAYER_ELIMINATED: 'game:playerEliminated',
   
   // Navigation
   NAVIGATE_AWAY: 'game:navigateAway'
